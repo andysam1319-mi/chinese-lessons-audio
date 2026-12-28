@@ -50,6 +50,33 @@ jobs:
           PY
           python3 /tmp/run.py
           find lesson-* -name '*.mp3' | wc -l
+      - name: Tidy tone 3 (full dip) and tone 4 (trim leftover)
+        run: |
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          pip install -q praat-parselmouth numpy
+          cat > /tmp/fix.py <<'PY'
+          import subprocess,sys,numpy as np,parselmouth
+          from parselmouth.praat import call
+          R=sys.argv[1]
+          def load(i):
+              b=subprocess.run(['ffmpeg','-v','error','-i',f'{R}/tone-{i}.mp3','-ar','24000','-ac','1','-f','f32le','-'],capture_output=True).stdout
+              return np.frombuffer(b,np.float32).astype(float)
+          def fade(x,a=.01,b=.04):
+              x=x.copy();n=int(a*24000);m=int(b*24000);x[:n]*=np.linspace(0,1,n);x[-m:]*=np.linspace(1,0,m);return x
+          def save(i,s):
+              gap=np.zeros(24000);pad=np.zeros(4800)
+              y=np.concatenate([pad,s,gap,s,pad]);y=y/np.abs(y).max()*.8
+              subprocess.run(['ffmpeg','-v','error','-y','-f','f32le','-ar','24000','-ac','1','-i','-','-b:a','96k',f'{R}/tone-{i}.mp3'],input=y.astype(np.float32).tobytes(),check=True)
+          x=load(3);x=fade(x[int(.12*24000):int(.72*24000)])
+          s=parselmouth.Sound(x,24000);m=call(s,'To Manipulation',0.01,75,600);d=s.duration
+          pt=call('Create PitchTier','p',0,d)
+          for f,h in [(0,215),(.15,205),(.35,172),(.5,160),(.58,163),(.72,198),(.86,245),(1,262)]: call(pt,'Add point',f*d,h)
+          call([pt,m],'Replace pitch tier')
+          dt=call('Create DurationTier','d',0,d);call(dt,'Add point',0,1.35);call(dt,'Add point',d,1.35);call([dt,m],'Replace duration tier')
+          save(3,call(m,'Get resynthesis (overlap-add)').values[0])
+          x=load(4);save(4,fade(x[int(.06*24000):int(.52*24000)],b=.05))
+          PY
+          python3 /tmp/fix.py lesson-00
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
