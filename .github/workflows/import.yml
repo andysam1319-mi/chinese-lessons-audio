@@ -1,0 +1,71 @@
+name: Import lesson audio
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/import.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and sort by lesson
+        run: |
+          cat > /tmp/run.py <<'PY'
+          import json, re, html, time, pathlib, urllib.request, concurrent.futures as cf
+          UA = {'User-Agent': 'Mozilla/5.0'}
+          def get(u):
+              return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=60).read()
+          feed = json.loads(get('https://lang-lighthouse.blogspot.com/feeds/posts/default?alt=json&max-results=50'))
+          jobs, lessons = [], {}
+          for e in feed['feed']['entry']:
+              title = e['title']['$t']; body = e['content']['$t']
+              n = int(re.search(r'\d+', title).group())
+              cut = body.index('情境對話')
+              s = d = 0
+              for m in re.finditer(r'<audio[\s\S]*?id=([\w-]{20,})', body):
+                  if m.start() < cut: s += 1; name = f'sentence-{s}.mp3'
+                  else: d += 1; name = f'dialogue-{d}.mp3'
+                  jobs.append((m.group(1), f'lesson-{n:02d}/{name}'))
+              lessons[n] = (title, s, d)
+          print(len(jobs), 'files')
+          def grab(job):
+              fid, path = job
+              for i in range(6):
+                  try:
+                      b = get(f'https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t')
+                      if len(b) > 2000 and (b[:3] == b'ID3' or (b[0] == 0xFF and b[1] & 0xE0 == 0xE0)):
+                          p = pathlib.Path(path); p.parent.mkdir(exist_ok=True); p.write_bytes(b); return None
+                      err = b[:80]
+                  except Exception as x: err = x
+                  time.sleep(3 * (i + 1))
+              return f'{path} {fid} {err}'
+          with cf.ThreadPoolExecutor(6) as ex:
+              bad = [r for r in ex.map(grab, jobs) if r]
+          if bad: raise SystemExit('\n'.join(bad))
+          pathlib.Path('.nojekyll').touch()
+          pathlib.Path('manifest.json').write_text(json.dumps({p: f for f, p in jobs}, indent=1))
+          out = ['# 中文小日子：課程錄音 · 수업 음성', '',
+                 '給韓國朋友的 40 課中文教室，這裡放每一課的錄音。錄音由 AI 語音產生。', '',
+                 '한국인을 위한 40과 중국어 수업의 음성 파일입니다. 음성은 AI로 만들었습니다.', '',
+                 '網站 · 사이트：https://lang-lighthouse.blogspot.com', '',
+                 '- `lesson-01` … `lesson-40`：一課一個資料夾',
+                 '- `sentence-1.mp3`：五句話卡片的第 1 句 · 오늘의 문장',
+                 '- `dialogue-1.mp3`：情境對話的第 1 句 · 짧은 대화', '',
+                 '| 資料夾 | 課程 | 句子 | 對話 |', '|---|---|---|---|']
+          for n in sorted(lessons):
+              t, s, d = lessons[n]; t = html.unescape(t).replace('|', '/')
+              f = f'[lesson-{n:02d}](lesson-{n:02d})' if s + d else '（尚無錄音）'
+              out.append(f'| {f} | {t} | {s} | {d} |')
+          pathlib.Path('README.md').write_text('\n'.join(out) + '\n')
+          PY
+          python3 /tmp/run.py
+          find lesson-* -name '*.mp3' | wc -l
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add lesson audio, one folder per lesson"
+          git push
