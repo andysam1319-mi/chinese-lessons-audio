@@ -1,0 +1,37 @@
+name: Lesson 0 cover image
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/cover.yml']
+permissions:
+  contents: write
+jobs:
+  cover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk >/dev/null
+          mkdir -p /tmp/c covers && cd /tmp/c
+          curl -sf -o s.png https://stickershop.line-scdn.net/stickershop/v1/sticker/956568599/iPhone/sticker@2x.png || curl -sf -o s.png https://stickershop.line-scdn.net/stickershop/v1/sticker/956568599/android/sticker.png
+          file s.png
+          cat > cover.html <<'E'
+          <meta charset=utf-8><style>*{box-sizing:border-box}body{margin:0;width:1200px;height:900px;background:#FFF0F5;font-family:'Noto Sans CJK TC','Noto Sans CJK KR',sans-serif;color:#4A2A3A;position:relative;overflow:hidden}
+          .t{position:absolute;left:70px;top:62px}.n{display:inline-block;background:#C2386B;color:#fff;border-radius:40px;padding:8px 30px;font-size:34px;font-weight:700}
+          h1{font-size:92px;margin:22px 0 0;line-height:1.15;font-weight:800}h2{font-size:50px;margin:10px 0 0;color:#8E2550;font-weight:700}
+          .g{position:absolute;left:70px;bottom:70px;width:610px;display:grid;grid-template-columns:1fr 1fr;gap:22px}
+          .c{background:#fff;border:3px solid #F3C6D6;border-radius:26px;height:205px;padding:14px 24px;display:flex;align-items:center;justify-content:space-between}.c b{font-size:84px;line-height:1}.c span{display:block;font-size:34px;color:#8E2550;margin-top:6px}
+          .c svg{width:120px}img{position:absolute;right:40px;bottom:30px;height:600px}</style>
+          <div class=t><span class=n>第 0 課 · 0과</span><h1>發音入門</h1><h2>발음 첫걸음</h2></div>
+          <div class=g id=g></div><img src="s.png"><script>
+          [['媽','mā','M8 25 H112'],['麻','má','M8 75 L112 20'],['馬','mǎ','M8 48 Q42 112 60 92 Q88 64 112 24'],['罵','mà','M8 18 L112 92']].forEach(([a,b,d])=>g.innerHTML+='<div class=c><div><b>'+a+'</b><span>'+b+'</span></div><svg viewBox="0 0 120 110"><path d="'+d+'" fill=none stroke=#C2386B stroke-width=11 stroke-linecap=round stroke-linejoin=round /></svg></div>')</script>
+          E
+          google-chrome --headless=new --no-sandbox --hide-scrollbars --allow-file-access-from-files --window-size=1200,900 --screenshot=/tmp/c/out.png file:///tmp/c/cover.html
+          cp out.png "$GITHUB_WORKSPACE/covers/lesson-00.png"
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add covers
+          git diff --cached --quiet || git commit -m "Add lesson 0 cover"
+          git push
