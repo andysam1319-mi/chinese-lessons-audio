@@ -10,55 +10,43 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download and sort by lesson
+      - name: Download new lesson audio (Drive id -> path)
         run: |
           cat > /tmp/run.py <<'PY'
-          import json, re, html, time, pathlib, urllib.request, concurrent.futures as cf
+          import json, re, time, pathlib, urllib.request
           UA = {'User-Agent': 'Mozilla/5.0'}
-          def get(u):
-              return urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=60).read()
-          feed = json.loads(get('https://lang-lighthouse.blogspot.com/feeds/posts/default?alt=json&max-results=50'))
-          jobs, lessons = [], {}
-          for e in feed['feed']['entry']:
-              title = e['title']['$t']; body = e['content']['$t']
-              n = int(re.search(r'\d+', title).group())
-              cut = body.index('情境對話')
-              s = d = 0
-              for m in re.finditer(r'<audio[\s\S]*?id=([\w-]{20,})', body):
-                  if m.start() < cut: s += 1; name = f'sentence-{s}.mp3'
-                  else: d += 1; name = f'dialogue-{d}.mp3'
-                  jobs.append((m.group(1), f'lesson-{n:02d}/{name}'))
-              lessons[n] = (title, s, d)
-          print(len(jobs), 'files')
-          def grab(job):
-              fid, path = job
-              for i in range(6):
+          SITE = 'https://chineselittledays.blogspot.com'
+          S = lambda n, ids: {f'lesson-{n:02d}/sentence-{i}.mp3': x for i, x in enumerate(ids.split(), 1)}
+          D = lambda n, ids: {f'lesson-{n:02d}/dialogue-{i}.mp3': x for i, x in enumerate(ids.split(), 1)}
+          jobs = {f'lesson-00/tone-{i}.mp3': x for i, x in enumerate('1zxIxSgLGdItSrvw-8AL4wjPvcdIAkM_E 1YmxkeM8zSA9E_mzlVLSgj0G-QnRZWSSG 1sXJV3pYYsYZVOHRbRmmieGU2896frk_i 1gJU9Mgh4wgwOBeuv4Rjcmr1O4UXh6J1v'.split(), 1)}
+          jobs |= S(2, '1s-fKDAKpgzr8Zrw590ozCyPYZoQN_zK3 1wc0umauY_jmM06MlvqbJwHKNEtFWkczL 1u7d1sWKh0EsVLqOQNKeVhoXWMzwFSsx6 1rEgP9pmeoH9_qwpXojOpzH3T34BOfyOf 1GgNRjhO_RSn-lZSEmX5fcghiSTnl90rA')
+          jobs |= D(2, '1PC9z67yNVyUTVRbuaTIqzS4mvPYmq0Ti 1OXAjufe3rD1-3Tqvjrlo0VxekaL1GQDj 1zCVNWUJYFuixzHzy23NzLb-15BxI7NXt 1Kg7O_bwqI-3Iy-ZFHM36JxeS8QsPBT7_ 1rOPXVJDxYrO_tuBhMxIF1fiYghdY3m2w 1N1tgRk19XzvGn1f083uXuFgQszjF9U06')
+          jobs |= S(3, '1BP73sM0DOJAiM9LJZT2M80-IgW2O4EiE 1JbcBFJrlainlMPefHz9AmIeA0vFuIj5X 1GvBbjzbF7L7yoEcAQ3_9_DhKmmz7csnc 10581Fb1_S9KcisQF9KFaWv0vqOsYUQgu 1EtsExOKssipCc8ZCNkH9shAIXLw8rPQt')
+          jobs |= D(3, '10JBuPP7WLuoac_H8N28DW1kW_nf3h3m6 11bUZhLygvQSoGCMYFlcXEUPrUWFv_JbZ 1vZD1Mcl0cCLGhApw2RcBxPcgr5Wbijin 1bwjxkS9MEDUKLDZSj588rDCLh-Hiefoc 1NgkK3_lr113Za1DgZUPQVzYEIWWeRNxN 1d72Y9Qsp0gHrgBwYiHlYKe9Fxo8wZ-b7')
+          assert len(jobs) == 26
+          bad = []
+          for path, fid in jobs.items():
+              for i in range(5):
                   try:
-                      b = get(f'https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t')
+                      u = f'https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t'
+                      b = urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=60).read()
                       if len(b) > 2000 and (b[:3] == b'ID3' or (b[0] == 0xFF and b[1] & 0xE0 == 0xE0)):
-                          p = pathlib.Path(path); p.parent.mkdir(exist_ok=True); p.write_bytes(b); return None
-                      err = b[:80]
-                  except Exception as x: err = x
+                          p = pathlib.Path(path); p.parent.mkdir(exist_ok=True); p.write_bytes(b); break
+                  except Exception as x: print(path, x)
                   time.sleep(3 * (i + 1))
-              return f'{path} {fid} {err}'
-          with cf.ThreadPoolExecutor(6) as ex:
-              bad = [r for r in ex.map(grab, jobs) if r]
-          if bad: raise SystemExit('\n'.join(bad))
-          pathlib.Path('.nojekyll').touch()
-          pathlib.Path('manifest.json').write_text(json.dumps({p: f for f, p in jobs}, indent=1))
-          out = ['# 中文小日子：課程錄音 · 수업 음성', '',
-                 '給韓國朋友的 40 課中文教室，這裡放每一課的錄音。錄音由 AI 語音產生。', '',
-                 '한국인을 위한 40과 중국어 수업의 음성 파일입니다. 음성은 AI로 만들었습니다.', '',
-                 '網站 · 사이트：https://lang-lighthouse.blogspot.com', '',
-                 '- `lesson-01` … `lesson-40`：一課一個資料夾',
-                 '- `sentence-1.mp3`：五句話卡片的第 1 句 · 오늘의 문장',
-                 '- `dialogue-1.mp3`：情境對話的第 1 句 · 짧은 대화', '',
-                 '| 資料夾 | 課程 | 句子 | 對話 |', '|---|---|---|---|']
-          for n in sorted(lessons):
-              t, s, d = lessons[n]; t = html.unescape(t).replace('|', '/')
-              f = f'[lesson-{n:02d}](lesson-{n:02d})' if s + d else '（尚無錄音）'
-              out.append(f'| {f} | {t} | {s} | {d} |')
-          pathlib.Path('README.md').write_text('\n'.join(out) + '\n')
+              else: bad.append(path)
+          if bad: raise SystemExit('failed: ' + ' '.join(bad))
+          m = pathlib.Path('manifest.json'); j = json.loads(m.read_text()); j.update(jobs)
+          m.write_text(json.dumps(dict(sorted(j.items())), indent=1))
+          r = pathlib.Path('README.md'); out = []
+          for l in r.read_text().replace('https://lang-lighthouse.blogspot.com', SITE).split('\n'):
+              if '（尚無錄音）' in l:
+                  n = int(re.search(r'第 (\d+) 課', l).group(1))
+                  if n in (2, 3): l = re.sub(r'^\| （尚無錄音） (\|.*\|) 0 \| 0 \|$', rf'| [lesson-{n:02d}](lesson-{n:02d}) \1 5 | 6 |', l)
+              if l.startswith('| [lesson-01]') and '[lesson-00]' not in r.read_text():
+                  out.append('| [lesson-00](lesson-00) | 中文教室第 0 課：發音入門 중국어 교실 0과: 발음 첫걸음（tone-1 ~ tone-4：媽麻馬罵） | 4 | 0 |')
+              out.append(l)
+          r.write_text('\n'.join(out))
           PY
           python3 /tmp/run.py
           find lesson-* -name '*.mp3' | wc -l
@@ -67,5 +55,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Add lesson audio, one folder per lesson"
+          git diff --cached --quiet || git commit -m "Add audio for lessons 0, 2 and 3; update site address"
           git push
